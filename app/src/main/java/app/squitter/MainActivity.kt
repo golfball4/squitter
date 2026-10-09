@@ -5,12 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.squitter.ui.SquitterScreen
+import app.squitter.ui.SquitterViewModel
 import app.squitter.ui.theme.SquitterTheme
 
 class MainActivity : ComponentActivity() {
@@ -20,11 +17,15 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        val container = (application as SquitterApp).container
         setContent {
             SquitterTheme {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Squitter", style = MaterialTheme.typography.headlineMedium)
-                }
+                val vm = viewModel { SquitterViewModel(
+                        repository = container.repository,
+                        initialCamera = container.cameraStore.load(),
+                        saveCamera = container.cameraStore::save,
+                    ) }
+                SquitterScreen(vm)
             }
         }
     }
