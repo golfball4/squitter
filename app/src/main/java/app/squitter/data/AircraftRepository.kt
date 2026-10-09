@@ -1,6 +1,7 @@
 package app.squitter.data
 
 import app.squitter.data.source.AdsbSource
+import app.squitter.data.source.GlobalQuery
 import app.squitter.data.source.RateLimitedException
 import app.squitter.domain.Aircraft
 import java.util.Locale
@@ -10,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 
 data class AreaResult(val aircraft: List<Aircraft>, val source: AdsbSource)
 
@@ -62,6 +64,33 @@ class AircraftRepository(
             }
         }
         throw lastError ?: IllegalStateException("No source available")
+    }
+
+    /** Worldwide list (military, LADD, squawk, type) from the first source that offers it. */
+    suspend fun global(query: GlobalQuery): List<Aircraft> {
+        var lastError: Exception? = null
+        for (source in sources.filter { it.supports(query) }) {
+            try {
+                return throttled(source) { source.global(query) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is RateLimitedException) backOff(source, e.retryAfterMs ?: RATE_LIMIT_BACKOFF_MS)
+                lastError = e
+            }
+        }
+        throw lastError ?: UnsupportedOperationException("No source supports $query")
+    }
+
+    /** Raw record from a specific source, e.g. adsb.fi for its owner/year fields. Null if unknown. */
+    suspend fun rawByHexFrom(sourceId: String, hex: String): JsonObject? {
+        val source = sources.firstOrNull { it.id == sourceId } ?: return null
+        return throttled(source) { source.rawByHex(hex) }
+    }
+
+    suspend fun rawByHex(hex: String): JsonObject? {
+        val source = sources[activeIndex]
+        return throttled(source) { source.rawByHex(hex) }
     }
 
     /** Looks up one aircraft wherever it is, e.g. a selected aircraft that left the map area. */

@@ -5,8 +5,10 @@ import app.squitter.data.model.Altitude
 import app.squitter.data.model.ReadsbResponse
 import app.squitter.domain.Aircraft
 import app.squitter.domain.PositionSource
+import app.squitter.domain.SignalInfo
 import java.util.Locale
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.HttpException
@@ -18,6 +20,9 @@ import retrofit2.http.Url
 private interface ReadsbApi {
     @GET
     suspend fun get(@Url path: String): ReadsbResponse
+
+    @GET
+    suspend fun getRaw(@Url path: String): JsonObject
 }
 
 /**
@@ -42,6 +47,11 @@ class ReadsbApiSource(
         val hex: (String) -> String,
         val callsign: (String) -> String,
         val registration: (String) -> String,
+        val military: String? = null,
+        val ladd: String? = null,
+        val pia: String? = null,
+        val squawk: ((String) -> String)? = null,
+        val type: ((String) -> String)? = null,
     )
 
     private val api = Retrofit.Builder()
@@ -58,6 +68,25 @@ class ReadsbApiSource(
     override suspend fun byCallsign(callsign: String) = fetch(paths.callsign(callsign.uppercase(Locale.ROOT)))
     override suspend fun byRegistration(registration: String) =
         fetch(paths.registration(registration.uppercase(Locale.ROOT)))
+
+    override fun supports(query: GlobalQuery): Boolean = pathFor(query) != null
+
+    override suspend fun global(query: GlobalQuery): List<Aircraft> =
+        fetch(pathFor(query) ?: throw UnsupportedOperationException("$id can't answer $query"))
+
+    private fun pathFor(query: GlobalQuery): String? = when (query) {
+        GlobalQuery.Military -> paths.military
+        GlobalQuery.Ladd -> paths.ladd
+        GlobalQuery.Pia -> paths.pia
+        is GlobalQuery.Squawk -> paths.squawk?.invoke(query.squawk)
+        is GlobalQuery.Type -> paths.type?.invoke(query.typeCode.uppercase(Locale.ROOT))
+    }
+
+    override suspend fun rawByHex(hex: String): JsonObject? = try {
+        api.getRaw(paths.hex(hex.lowercase(Locale.ROOT)))
+    } catch (e: HttpException) {
+        if (e.code() == 404) null else throw e
+    }
 
     private suspend fun fetch(path: String): List<Aircraft> {
         val response = try {
@@ -91,6 +120,11 @@ class ReadsbApiSource(
                 hex = { "v2/hex/$it" },
                 callsign = { "v2/callsign/$it" },
                 registration = { "v2/reg/$it" },
+                military = "v2/mil",
+                ladd = "v2/ladd",
+                pia = "v2/pia",
+                squawk = { "v2/sqk/$it" },
+                type = { "v2/type/$it" },
             ),
             client = client,
             json = json,
@@ -109,6 +143,8 @@ class ReadsbApiSource(
                 hex = { "v2/hex/$it" },
                 callsign = { "v2/callsign/$it" },
                 registration = { "v2/registration/$it" },
+                military = "v2/mil",
+                squawk = { "v2/sqk/$it" },
             ),
             client = client,
             json = json,
@@ -144,6 +180,17 @@ internal fun AircraftDto.toDomain(receivedAtMillis: Long): Aircraft? {
         isPia = flags and 4 != 0,
         isLadd = flags and 8 != 0,
         positionTimeMillis = receivedAtMillis - ageMs,
+        yearBuilt = year?.trim()?.toIntOrNull(),
+        selectedAltitudeFt = navAltitudeMcp,
+        signal = SignalInfo(
+            rssi = rssi,
+            messages = messages,
+            seenSeconds = seen,
+            nic = nic,
+            nacP = nacP,
+            sil = sil,
+            adsbVersion = version,
+        ),
     )
 }
 

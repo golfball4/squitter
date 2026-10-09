@@ -28,9 +28,25 @@ data class Aircraft(
     val isLadd: Boolean,
     /** Wall-clock time (epoch millis) at which [lat]/[lon] were valid. */
     val positionTimeMillis: Long,
+    val yearBuilt: Int? = null,
+    /** Altitude selected on the autopilot (MCP/FCU), if broadcast. */
+    val selectedAltitudeFt: Int? = null,
+    val signal: SignalInfo? = null,
 ) {
     val emergency: Emergency? get() = Emergency.of(squawk, emergencyStatus)
 }
+
+/** Reception / integrity details for the nerds. */
+data class SignalInfo(
+    val rssi: Double?,
+    val messages: Long?,
+    /** Seconds since any message was received. */
+    val seenSeconds: Double?,
+    val nic: Int?,
+    val nacP: Int?,
+    val sil: Int?,
+    val adsbVersion: Int?,
+)
 
 enum class PositionSource(val label: String) {
     ADSB("ADS-B"),

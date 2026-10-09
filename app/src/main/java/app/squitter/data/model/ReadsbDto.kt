@@ -65,6 +65,10 @@ data class AircraftDto(
     val seen: Double? = null,
     val rssi: Double? = null,
     val messages: Long? = null,
+    val nic: Int? = null,
+    @SerialName("nac_p") val nacP: Int? = null,
+    val sil: Int? = null,
+    val version: Int? = null,
     /** Bit field: 1 military, 2 interesting, 4 PIA, 8 LADD. */
     val dbFlags: Int? = null,
     /** Field names whose values were derived from MLAT / TIS-B. Non-empty means MLAT/TIS-B. */

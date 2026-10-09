@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Squitter</string>
+    <string name="widget_description">Nearest aircraft overhead and emergencies nearby</string>
+    <string name="tile_label">What\'s above me?</string>
 </resources>

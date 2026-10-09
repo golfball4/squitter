@@ -32,6 +32,46 @@ object Geo {
         return lat2 / DEG to normLon
     }
 
+    /** Initial great-circle bearing from point 1 to point 2, degrees 0..360. */
+    fun bearing(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val p1 = lat1 * DEG
+        val p2 = lat2 * DEG
+        val dl = (lon2 - lon1) * DEG
+        val y = sin(dl) * cos(p2)
+        val x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)
+        return (atan2(y, x) / DEG + 360.0) % 360.0
+    }
+
+    /** Points along the great circle from 1 to 2 (inclusive), for drawing routes. */
+    fun greatCircle(lat1: Double, lon1: Double, lat2: Double, lon2: Double, segments: Int = 64): List<Pair<Double, Double>> {
+        val total = distanceNm(lat1, lon1, lat2, lon2)
+        if (total < 1.0) return listOf(lat1 to lon1, lat2 to lon2)
+        val p1 = lat1 * DEG; val l1 = lon1 * DEG; val p2 = lat2 * DEG; val l2 = lon2 * DEG
+        val d = total / EARTH_RADIUS_NM
+        val out = ArrayList<Pair<Double, Double>>(segments + 1)
+        var prevLon = lon1
+        for (i in 0..segments) {
+            val f = i.toDouble() / segments
+            val a = sin((1 - f) * d) / sin(d)
+            val b = sin(f * d) / sin(d)
+            val x = a * cos(p1) * cos(l1) + b * cos(p2) * cos(l2)
+            val y = a * cos(p1) * sin(l1) + b * cos(p2) * sin(l2)
+            val z = a * sin(p1) + b * sin(p2)
+            val lat = atan2(z, sqrt(x * x + y * y)) / DEG
+            var lon = atan2(y, x) / DEG
+            // Keep the line continuous across the antimeridian.
+            while (lon - prevLon > 180) lon -= 360
+            while (lon - prevLon < -180) lon += 360
+            prevLon = lon
+            out += lat to lon
+        }
+        return out
+    }
+
+    /** Closed ring approximating a circle of [radiusNm] around a point, as (lat, lon). */
+    fun circle(lat: Double, lon: Double, radiusNm: Double, segments: Int = 72): List<Pair<Double, Double>> =
+        (0..segments).map { i -> destination(lat, lon, i * 360.0 / segments, radiusNm) }
+
     /** Signed smallest difference b - a in degrees, in (-180, 180]. */
     fun angleDelta(a: Double, b: Double): Double {
         var d = (b - a) % 360.0

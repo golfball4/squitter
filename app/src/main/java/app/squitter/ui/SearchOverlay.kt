@@ -147,7 +147,7 @@ private fun ResultRow(ac: Aircraft, onClick: () -> Unit) {
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(Format.altitude(ac), style = MaterialTheme.typography.bodyMedium)
+            Text(LocalFormat.current.altitude(ac), style = MaterialTheme.typography.bodyMedium)
             Text(Format.hex(ac.hex), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

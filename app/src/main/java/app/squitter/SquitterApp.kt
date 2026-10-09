@@ -1,9 +1,18 @@
 package app.squitter
 
 import android.app.Application
+import app.squitter.alerts.AlertNotifications
 import app.squitter.data.AircraftRepository
 import app.squitter.data.CameraStore
+import app.squitter.data.SeenTypesStore
+import app.squitter.data.detail.AircraftInfoRepository
+import app.squitter.data.detail.RouteRepository
+import app.squitter.data.detail.TraceRepository
+import app.squitter.data.location.LocationProvider
+import app.squitter.data.overlay.OverlayRepository
 import app.squitter.data.photo.PlanespottersPhotoSource
+import app.squitter.data.playback.PlaybackRepository
+import app.squitter.data.settings.SettingsStore
 import app.squitter.data.source.ReadsbApiSource
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
@@ -18,21 +27,22 @@ class SquitterApp : Application() {
         super.onCreate()
         MapLibre.getInstance(this)
         container = AppContainer(this)
+        AlertNotifications.createChannels(this)
     }
 }
 
 /** Manual DI: one place that wires the app together. */
-class AppContainer(app: Application) {
-    private val json = Json {
+class AppContainer(val app: Application) {
+    val json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
         explicitNulls = false
         isLenient = true
     }
 
-    private val http = OkHttpClient.Builder()
+    val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             chain.proceed(
                 chain.request().newBuilder()
@@ -50,7 +60,14 @@ class AppContainer(app: Application) {
         ),
     )
 
+    val settings = SettingsStore(app, json)
     val photos = PlanespottersPhotoSource(http, json)
-
+    val traces = TraceRepository(http, json)
+    val routes = RouteRepository(http, json)
+    val info = AircraftInfoRepository(http, json) { hex -> repository.rawByHexFrom("adsb.fi", hex) }
+    val overlays = OverlayRepository(app, http, json)
+    val playback = PlaybackRepository(app, http)
+    val location = LocationProvider(app)
+    val seenTypes = SeenTypesStore(app)
     val cameraStore = CameraStore(app)
 }
