@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
             SquitterTheme {
                 val vm = viewModel { SquitterViewModel(
                         repository = container.repository,
+                        photos = container.photos,
                         initialCamera = container.cameraStore.load(),
                         saveCamera = container.cameraStore::save,
                     ) }

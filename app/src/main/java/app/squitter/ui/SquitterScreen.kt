@@ -126,6 +126,7 @@ fun SquitterScreen(viewModel: SquitterViewModel) {
             last?.let { ac ->
                 DetailSheet(
                     aircraft = ac,
+                    photo = state.photo,
                     inView = state.selectedInView,
                     following = state.following,
                     onFollowChanged = viewModel::setFollowing,

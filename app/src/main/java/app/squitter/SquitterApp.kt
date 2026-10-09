@@ -3,6 +3,7 @@ package app.squitter
 import android.app.Application
 import app.squitter.data.AircraftRepository
 import app.squitter.data.CameraStore
+import app.squitter.data.photo.PlanespottersPhotoSource
 import app.squitter.data.source.ReadsbApiSource
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
@@ -48,6 +49,8 @@ class AppContainer(app: Application) {
             ReadsbApiSource.adsbFi(http, json),
         ),
     )
+
+    val photos = PlanespottersPhotoSource(http, json)
 
     val cameraStore = CameraStore(app)
 }

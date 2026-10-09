@@ -2,6 +2,8 @@ package app.squitter
 
 import app.squitter.data.AircraftRepository
 import app.squitter.data.SavedCamera
+import app.squitter.data.photo.AircraftPhoto
+import app.squitter.data.photo.AircraftPhotoSource
 import app.squitter.data.source.AdsbSource
 import app.squitter.domain.Aircraft
 import app.squitter.domain.PositionSource
@@ -60,7 +62,7 @@ class ViewModelTest {
     private fun TestScope.setup(vararg ids: String): Pair<SquitterViewModel, List<FakeSource>> {
         val clock = { testScheduler.currentTime }
         val sources = ids.map { FakeSource(it, clock) }
-        val vm = SquitterViewModel(AircraftRepository(sources, clock), SavedCamera(0.0, 0.0, 8.0), {}, clock)
+        val vm = SquitterViewModel(AircraftRepository(sources, clock), NoPhotos, SavedCamera(0.0, 0.0, 8.0), {}, clock)
         vms += vm
         return vm to sources
     }
@@ -154,6 +156,10 @@ class ViewModelTest {
     }
 
     private val vms = mutableListOf<SquitterViewModel>()
+
+    private object NoPhotos : AircraftPhotoSource {
+        override suspend fun photoFor(hex: String, registration: String?): AircraftPhoto? = null
+    }
 
     companion object {
         fun ac(hex: String, callsign: String, squawk: String? = null) = Aircraft(

@@ -41,7 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import coil3.compose.AsyncImage
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +60,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun DetailSheet(
     aircraft: Aircraft,
+    photo: PhotoState,
     inView: Boolean,
     following: Boolean,
     onFollowChanged: (Boolean) -> Unit,
@@ -110,6 +115,8 @@ fun DetailSheet(
             ) {
                 Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)))
             }
+
+            PhotoHeader(photo)
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clickable { expanded = !expanded }) {
@@ -191,6 +198,56 @@ fun DetailSheet(
         }
     }
 }
+
+/**
+ * Airframe photo. Planespotters' terms: photographer credit visible next to the image and
+ * the image links to the photo's page.
+ */
+@Composable
+private fun PhotoHeader(photo: PhotoState) {
+    val uriHandler = LocalUriHandler.current
+    when (photo) {
+        PhotoState.None -> Unit
+        PhotoState.Loading -> Box(
+            Modifier
+                .fillMaxWidth()
+                .height(PHOTO_HEIGHT)
+                .padding(bottom = 12.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        )
+        is PhotoState.Loaded -> Box(
+            Modifier
+                .fillMaxWidth()
+                .height(PHOTO_HEIGHT)
+                .padding(bottom = 12.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { uriHandler.openUri(photo.photo.linkUrl) },
+        ) {
+            AsyncImage(
+                model = photo.photo.imageUrl,
+                contentDescription = "Photo of this aircraft by ${photo.photo.photographer}",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Text(
+                "© ${photo.photo.photographer} · ${photo.photo.providerName}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+private val PHOTO_HEIGHT = 168.dp
 
 @Composable
 private fun FollowButton(following: Boolean, onClick: () -> Unit) {

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.squitter.data.AircraftRepository
 import app.squitter.data.SavedCamera
+import app.squitter.data.photo.AircraftPhoto
+import app.squitter.data.photo.AircraftPhotoSource
 import app.squitter.domain.Aircraft
 import app.squitter.domain.Geo
 import java.util.Locale
@@ -16,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -40,6 +44,12 @@ data class SearchState(
     val results: List<Aircraft> = emptyList(),
 )
 
+sealed interface PhotoState {
+    data object None : PhotoState
+    data object Loading : PhotoState
+    data class Loaded(val photo: AircraftPhoto) : PhotoState
+}
+
 data class UiState(
     /** Latest snapshot keyed by hex. Replaced as a whole on every poll. */
     val aircraft: Map<String, Aircraft> = emptyMap(),
@@ -49,6 +59,7 @@ data class UiState(
     val selectedInView: Boolean = true,
     val following: Boolean = false,
     val status: FeedStatus = FeedStatus(),
+    val photo: PhotoState = PhotoState.None,
     val search: SearchState = SearchState(),
 ) {
     val emergencies: List<Aircraft>
@@ -57,6 +68,7 @@ data class UiState(
 
 class SquitterViewModel(
     private val repository: AircraftRepository,
+    private val photos: AircraftPhotoSource,
     /** Where the map starts. */
     val initialCamera: SavedCamera,
     private val saveCamera: (SavedCamera) -> Unit,
@@ -73,6 +85,25 @@ class SquitterViewModel(
     init {
         viewModelScope.launch { pollWhileForeground() }
         viewModelScope.launch { searchLoop() }
+        viewModelScope.launch { photoLoop() }
+    }
+
+    /** Loads the photo for whichever aircraft is selected; switching selection cancels the old load. */
+    private suspend fun photoLoop() {
+        state.map { it.selectedHex to (it.selected?.registration) }
+            .distinctUntilChangedBy { it.first }
+            .collectLatest { (hex, registration) ->
+                if (hex == null) {
+                    _state.update { it.copy(photo = PhotoState.None) }
+                    return@collectLatest
+                }
+                _state.update { it.copy(photo = PhotoState.Loading) }
+                val photo = photos.photoFor(hex, registration)
+                _state.update { s ->
+                    if (s.selectedHex != hex) s
+                    else s.copy(photo = photo?.let { PhotoState.Loaded(it) } ?: PhotoState.None)
+                }
+            }
     }
 
     // region Map / lifecycle input

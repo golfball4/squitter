@@ -37,6 +37,11 @@ aircraft are dead-reckoned from speed and track, and new reports are blended in 
 - Tap an aircraft to open the detail sheet with callsign, registration, type, altitude,
   ground speed, vertical rate, squawk, hex, source (ADS-B/MLAT/TIS-B/ADS-R) and flags
   (military, LADD, PIA, interesting). Drag the sheet up for more, or down to close it.
+- Aircraft photos from the [Planespotters.net photo API](https://www.planespotters.net/photo/api)
+  (the same source ADS-B Exchange uses), looked up by hex with registration as fallback. Per
+  their terms, the photographer is credited on the image, tapping it opens the photo page,
+  and requests send a User-Agent with a contact URL. A photo is fetched only when you open
+  an aircraft, and results are cached for the session.
 - Search by callsign, registration or hex. Aircraft already on the map show up instantly,
   plus API lookups for anything worldwide.
 - Follow mode keeps the selected aircraft centred. Panning stops it; pinch-zoom doesn't.
