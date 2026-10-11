@@ -1,10 +1,34 @@
 package app.squitter.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +102,112 @@ data class DetailActions(
     val onWatch: (Aircraft) -> Unit,
 )
 
-/** Bottom sheet on phones. */
+/**
+ * Drag behaviour of the phone detail sheet. The sheet rests at a peek height; dragging up
+ * anywhere grows it to full height, after which the content scrolls. Dragging down (once the
+ * content is back at the top) shrinks it to the peek, and further down closes it.
+ */
+private class SheetDragState(
+    private val scope: CoroutineScope,
+    peek: Float,
+    full: Float,
+    private val onClose: () -> Unit,
+) {
+    var peekPx by mutableFloatStateOf(peek)
+        private set
+    var fullPx by mutableFloatStateOf(full)
+        private set
+    /** Current maximum height of the content area. */
+    var height by mutableFloatStateOf(peek)
+        private set
+    /** How far the sheet has been pulled down below its resting place. */
+    var offset by mutableFloatStateOf(0f)
+        private set
+
+    private var settle: Job? = null
+    private var startedExpanded = false
+    private var moved = false
+
+    val expanded: Boolean get() = height >= fullPx - 1f
+
+    fun resize(peek: Float, full: Float) {
+        val wasExpanded = expanded && moved.not() && settle?.isActive != true
+        peekPx = peek
+        fullPx = full
+        height = if (wasExpanded) full else height.coerceIn(peek, full)
+    }
+
+    fun onGestureStart() {
+        settle?.cancel()
+        startedExpanded = expanded
+        moved = false
+    }
+
+    /** Applies a vertical drag delta; returns how much of it the sheet used. */
+    fun drag(dy: Float): Float {
+        var left = dy
+        if (left < 0) {
+            // Up: first undo any pull-down, then grow towards full height.
+            val fromOffset = maxOf(left, -offset)
+            offset += fromOffset
+            left -= fromOffset
+            val grow = maxOf(left, height - fullPx)
+            height -= grow
+            left -= grow
+        } else if (left > 0) {
+            // Down: shrink towards the peek, then pull the whole sheet down.
+            val shrink = minOf(left, height - peekPx)
+            height -= shrink
+            left -= shrink
+            offset += left
+            left = 0f
+        }
+        val used = dy - left
+        if (used != 0f) moved = true
+        return used
+    }
+
+    /** Settles after a gesture; returns true if the sheet moved during it. */
+    fun release(velocity: Float): Boolean {
+        if (!moved) return false
+        moved = false
+        settle = scope.launch {
+            when {
+                offset > peekPx * 0.3f || (offset > 0f && velocity > FLING) -> {
+                    animate(offset, offset + peekPx + 600f, animationSpec = tween(180)) { v, _ -> offset = v }
+                    onClose()
+                }
+                offset > 0f -> animate(offset, 0f, animationSpec = spring()) { v, _ -> offset = v }
+                else -> {
+                    val delta = height - (if (startedExpanded) fullPx else peekPx)
+                    val expand = when {
+                        velocity < -FLING -> true
+                        velocity > FLING -> false
+                        startedExpanded -> delta > -SNAP_PX
+                        else -> delta > SNAP_PX
+                    }
+                    animateHeight(if (expand) fullPx else peekPx)
+                }
+            }
+        }
+        return true
+    }
+
+    fun toggle() {
+        settle?.cancel()
+        settle = scope.launch { animateHeight(if (expanded) peekPx else fullPx) }
+    }
+
+    private suspend fun animateHeight(target: Float) =
+        animate(height, target, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { v, _ -> height = v }
+
+    companion object {
+        const val FLING = 1_200f
+        const val SNAP_PX = 120f
+    }
+}
+
+/** Bottom sheet on phones: swipe up anywhere to expand, pull down to collapse or close. */
 @Composable
 fun DetailSheet(
     aircraft: Aircraft,
@@ -89,45 +218,84 @@ fun DetailSheet(
     actions: DetailActions,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .pointerInput(Unit) {
-                var drag = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { drag = 0f },
-                    onVerticalDrag = { _, dy -> drag += dy },
-                    onDragEnd = {
-                        when {
-                            drag < -40 -> expanded = true
-                            drag > 40 && expanded -> expanded = false
-                            drag > 40 -> actions.onClose()
-                        }
-                    },
-                )
-            },
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-        shadowElevation = 12.dp,
-    ) {
-        Column(Modifier.navigationBarsPadding().animateContentSize()) {
-            Box(
-                Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)))
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val currentOnClose by rememberUpdatedState(actions.onClose)
+    val scroll = rememberScrollState()
+
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // Full height is capped by the content so there's no dead zone when it's short.
+        var contentPx by remember { mutableIntStateOf(0) }
+        val peekMax = with(density) { minOf(400.dp, maxHeight * 0.55f).toPx() }
+        val fullMax = with(density) { (maxHeight - 96.dp).toPx() }
+        val full = (if (contentPx > 0) minOf(fullMax, contentPx.toFloat()) else fullMax).coerceAtLeast(1f)
+        val peek = minOf(peekMax, full)
+        val sheet = remember { SheetDragState(scope, peek, full) { currentOnClose() } }
+        LaunchedEffect(peek, full) { sheet.resize(peek, full) }
+
+        // Drags inside the scrolling content arrive here: up grows the sheet before the content
+        // scrolls; down shrinks/closes it once the content can't scroll any further up.
+        val nested = remember(sheet) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput) return Offset.Zero
+                    return if (available.y < 0 || sheet.offset > 0f) Offset(0f, sheet.drag(available.y)) else Offset.Zero
+                }
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                    return Offset(0f, sheet.drag(available.y))
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity =
+                    if (sheet.release(available.y)) available else Velocity.Zero
             }
-            val scroll = rememberScrollState()
-            Column(
-                Modifier
-                    .heightIn(max = if (expanded) 560.dp else 420.dp)
-                    .verticalScroll(scroll)
-                    .padding(horizontal = 18.dp)
-                    .padding(bottom = 14.dp),
-            ) {
-                DetailContent(aircraft, detail, inView, following, playback, expanded, onToggleExpanded = { expanded = !expanded }, actions)
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationY = sheet.offset }
+                .pointerInput(sheet) {
+                    // Mark the start of every gesture, whichever child ends up handling it.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        sheet.onGestureStart()
+                    }
+                }
+                .nestedScroll(nested)
+                // Drags on parts that don't scroll (the handle) move the sheet directly.
+                .draggable(
+                    state = rememberDraggableState { dy -> sheet.drag(dy) },
+                    orientation = Orientation.Vertical,
+                    onDragStopped = { v -> sheet.release(v) },
+                ),
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+            shadowElevation = 12.dp,
+        ) {
+            Column(Modifier.navigationBarsPadding()) {
+                Box(
+                    Modifier.fillMaxWidth().clickable { sheet.toggle() }.padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)))
+                }
+                Column(
+                    Modifier
+                        .heightIn(max = with(density) { sheet.height.toDp() })
+                        .verticalScroll(scroll),
+                ) {
+                    Column(
+                        Modifier
+                            .onSizeChanged { contentPx = it.height }
+                            .padding(horizontal = 18.dp)
+                            .padding(bottom = 14.dp),
+                    ) {
+                        DetailContent(aircraft, detail, inView, following, playback, expanded = true, onToggleExpanded = { sheet.toggle() }, actions)
+                    }
+                }
             }
         }
     }
