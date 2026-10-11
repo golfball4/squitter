@@ -15,6 +15,7 @@ enum class AircraftShape(val scale: Double) {
     FIGHTER(0.8),
     MIL_TRANSPORT(1.15),
     GLIDER(0.7),
+    PARAGLIDER(0.6),
     BALLOON(0.6),
     DRONE(0.65),
     GROUND(0.5),
@@ -100,6 +101,8 @@ object TypeShapes {
     }
 
     fun shapeFor(ac: Aircraft): AircraftShape {
+        // OGN uses B3/B4 for parachutes, hang gliders and paragliders; ADS-B's B4 is mostly microlights.
+        if (ac.isOgn && (ac.category == "B3" || ac.category == "B4")) return AircraftShape.PARAGLIDER
         ac.typeCode?.uppercase(Locale.ROOT)?.let { t -> byType[t]?.let { return it } }
         return when (ac.category) {
             "A1" -> AircraftShape.LIGHT_SINGLE

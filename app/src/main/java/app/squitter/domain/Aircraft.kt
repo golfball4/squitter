@@ -32,7 +32,15 @@ data class Aircraft(
     /** Altitude selected on the autopilot (MCP/FCU), if broadcast. */
     val selectedAltitudeFt: Int? = null,
     val signal: SignalInfo? = null,
+    /** The original report, for feeds without a JSON record (OGN APRS line). */
+    val rawText: String? = null,
 ) {
+    /** From the Open Glider Network rather than ADS-B. */
+    val isOgn: Boolean get() = source == PositionSource.FLARM || source == PositionSource.FANET || source == PositionSource.OGN
+
+    /** OGN ids aren't ICAO addresses, so ADS-B lookups and links don't apply. */
+    val hasIcaoAddress: Boolean get() = !hex.startsWith("ogn-") && !hex.startsWith("~")
+
     val emergency: Emergency? get() = Emergency.of(squawk, emergencyStatus)
 }
 
@@ -54,6 +62,9 @@ enum class PositionSource(val label: String) {
     TISB("TIS-B"),
     ADSR("ADS-R"),
     MODE_S("Mode S"),
+    FLARM("FLARM"),
+    FANET("FANET"),
+    OGN("OGN"),
     OTHER("Other"),
 }
 

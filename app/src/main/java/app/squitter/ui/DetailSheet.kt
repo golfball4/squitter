@@ -255,7 +255,7 @@ private fun DetailContent(
                 )
             }
 
-            Links(aircraft)
+            if (aircraft.hasIcaoAddress) Links(aircraft) else if (aircraft.isOgn) OgnNote(aircraft)
             if (!playback) ActionsRow(aircraft, detail, actions)
         }
     }
@@ -339,6 +339,17 @@ private fun Links(ac: Aircraft) {
 }
 
 @Composable
+private fun OgnNote(ac: Aircraft) {
+    SectionTitle("Open Glider Network")
+    Text(
+        if (ac.registration == null) "Shown anonymously: this device isn't registered for identification in the OGN Device Database."
+        else "Received via OGN ground stations from ${ac.source.label}. Altitude is GPS (above sea level).",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
 private fun ActionsRow(ac: Aircraft, detail: DetailState, actions: DetailActions) {
     val context = LocalContext.current
     val fmt = LocalFormat.current
@@ -362,7 +373,7 @@ private fun ActionsRow(ac: Aircraft, detail: DetailState, actions: DetailActions
                 }
             },
         ) { Text(if (sharing) "Rendering…" else "Share card") }
-        FilledTonalButton(onClick = { actions.onWatch(ac) }) { Text("Watch") }
+        if (ac.hasIcaoAddress) FilledTonalButton(onClick = { actions.onWatch(ac) }) { Text("Watch") }
         FilledTonalButton(onClick = { actions.onShowRaw(ac.hex) }) { Text("Raw data") }
     }
 }
@@ -441,9 +452,10 @@ private fun Badges(ac: Aircraft, inView: Boolean) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (ac.isMilitary) Badge("MILITARY", SquitterColors.Military)
         Badge(
-            ac.source.label.uppercase(),
+            if (ac.isOgn) "OGN · ${ac.source.label.uppercase()}" else ac.source.label.uppercase(),
             when (ac.source) {
                 PositionSource.MLAT -> SquitterColors.Mlat
+                PositionSource.FLARM, PositionSource.FANET, PositionSource.OGN -> Color(0xFF7FD1C9)
                 PositionSource.TISB, PositionSource.ADSR -> Color(0xFFC79BFF)
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
@@ -453,6 +465,7 @@ private fun Badges(ac: Aircraft, inView: Boolean) {
         if (ac.isInteresting) Badge("INTERESTING", SquitterColors.Accent)
         if (ac.onGround) Badge("ON GROUND", MaterialTheme.colorScheme.onSurfaceVariant)
         if (ac.hex.startsWith("~")) Badge("NON-ICAO", MaterialTheme.colorScheme.onSurfaceVariant)
+        if (ac.isOgn && ac.registration == null) Badge("ANONYMOUS", MaterialTheme.colorScheme.onSurfaceVariant)
         if (!inView) Badge("OUT OF VIEW", MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

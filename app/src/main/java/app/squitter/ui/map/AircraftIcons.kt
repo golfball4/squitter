@@ -48,6 +48,7 @@ object AircraftIcons {
         AircraftShape.HELICOPTER -> heli(s)
         AircraftShape.FIGHTER -> fighter(s)
         AircraftShape.GLIDER -> glider(s)
+        AircraftShape.PARAGLIDER -> paraglider(s)
         AircraftShape.BALLOON -> balloon(s)
         AircraftShape.DRONE -> drone(s)
         AircraftShape.GROUND -> drawRoundRect(RectF(s * 0.3f, s * 0.2f, s * 0.7f, s * 0.8f), s * 0.08f, s * 0.08f, fill)
@@ -179,6 +180,22 @@ object AircraftIcons {
         drawRoundRect(RectF(cx - s * 0.04f, s * 0.1f, cx + s * 0.04f, s * 0.92f), s * 0.04f, s * 0.04f, fill)
         drawRoundRect(RectF(0f, s * 0.32f, s, s * 0.38f), s * 0.03f, s * 0.03f, fill)
         drawRoundRect(RectF(cx - s * 0.14f, s * 0.86f, cx + s * 0.14f, s * 0.91f), s * 0.02f, s * 0.02f, fill)
+    }
+
+    /** Curved canopy with lines down to the pilot. */
+    private fun Canvas.paraglider(s: Float) {
+        val canopy = Path().apply {
+            moveTo(s * 0.04f, s * 0.36f)
+            quadTo(s * 0.5f, s * 0.0f, s * 0.96f, s * 0.36f)
+            lineTo(s * 0.9f, s * 0.46f)
+            quadTo(s * 0.5f, s * 0.16f, s * 0.1f, s * 0.46f)
+            close()
+        }
+        drawPath(canopy, fill)
+        val lines = Paint(fill).apply { style = Paint.Style.STROKE; strokeWidth = s * 0.035f }
+        drawLine(s * 0.12f, s * 0.44f, s * 0.5f, s * 0.82f, lines)
+        drawLine(s * 0.88f, s * 0.44f, s * 0.5f, s * 0.82f, lines)
+        drawCircle(s * 0.5f, s * 0.86f, s * 0.08f, fill)
     }
 
     private fun Canvas.balloon(s: Float) {

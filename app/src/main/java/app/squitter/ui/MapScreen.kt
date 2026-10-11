@@ -210,6 +210,7 @@ fun MapScreen(viewModel: SquitterViewModel, nav: MapNavigation) {
                 }
                 val notices = buildList {
                     state.status.error?.let { add(Triple(it, SquitterColors.Emergency, null)) }
+                    state.ognError?.let { add(Triple(it, SquitterColors.Emergency, null)) }
                     if (state.status.areaTruncated && state.playback == null) add(Triple("Zoom in to see all traffic in view", SquitterColors.Accent, null))
                     if (state.filterActive) add(Triple("Filter on", SquitterColors.Mlat, { sheet = Sheet.FILTERS }))
                     if (state.worldwideMilitary) add(Triple("Worldwide military: ${state.worldwide.size}", SquitterColors.Military, { viewModel.setWorldwideMilitary(false) }))
@@ -254,7 +255,7 @@ fun MapScreen(viewModel: SquitterViewModel, nav: MapNavigation) {
                 if (state.settings.map.colorByAltitude && (selected == null || wide) && state.playback == null) {
                     AltitudeLegend(Modifier.width(170.dp).padding(bottom = 6.dp))
                 }
-                state.status.attribution?.let {
+                state.attribution?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
                 }
             }

@@ -59,6 +59,14 @@ fun LayersSheetContent(
             androidx.compose.material3.TextButton(onClick = onOpenSettings) { Text("Open settings") }
         }
 
+        SectionHeader("Live feeds")
+        SwitchRow(
+            "Gliders & FLARM (OGN)",
+            settings.feeds.ogn,
+            { v -> update { it.copy(feeds = it.feeds.copy(ogn = v)) } },
+            subtitle = "Open Glider Network: gliders, paragliders and light aircraft with FLARM or FANET but no transponder",
+        )
+
         SectionHeader("Overlays")
         SwitchRow("Airports & runways", ov.airports, { v -> setOv { it.copy(airports = v) } })
         SwitchRow("FIR boundaries", ov.firBoundaries, { v -> setOv { it.copy(firBoundaries = v) } }, subtitle = "Flight information regions (VATSpy data)")

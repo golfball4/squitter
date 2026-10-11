@@ -11,6 +11,8 @@ import app.squitter.data.detail.FlightRoute
 import app.squitter.data.detail.RouteRepository
 import app.squitter.data.detail.TraceRepository
 import app.squitter.data.location.LocationProvider
+import app.squitter.data.ogn.OgnArea
+import app.squitter.data.ogn.OgnFeed
 import app.squitter.data.overlay.OverlayRepository
 import app.squitter.data.photo.AircraftPhoto
 import app.squitter.data.photo.AircraftPhotoSource
@@ -51,6 +53,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** The part of the world the map currently shows. */
 data class Viewport(
@@ -123,6 +128,10 @@ data class UiState(
     val aircraft: Map<String, Aircraft> = emptyMap(),
     /** Worldwide military (when enabled), merged under the area snapshot. */
     val worldwide: Map<String, Aircraft> = emptyMap(),
+    /** Open Glider Network traffic (FLARM/FANET), merged under ADS-B. */
+    val ogn: Map<String, Aircraft> = emptyMap(),
+    /** Null when OGN is off or fine; otherwise why it isn't showing. */
+    val ognError: String? = null,
     val selectedHex: String? = null,
     /** Last known data of the selected aircraft, even if it has left the polled area. */
     val selected: Aircraft? = null,
@@ -141,7 +150,11 @@ data class UiState(
 ) {
     /** Everything live (area + worldwide), before the user's filter. */
     val allAircraft: Collection<Aircraft>
-        get() = if (worldwide.isEmpty()) aircraft.values else (worldwide + aircraft).values
+        get() = if (worldwide.isEmpty() && ogn.isEmpty()) aircraft.values else (ogn + worldwide + aircraft).values
+
+    /** Data credits for what's on screen. */
+    val attribution: String?
+        get() = listOfNotNull(status.attribution, OgnFeed.ATTRIBUTION.takeIf { ogn.isNotEmpty() }).joinToString(" · ").ifEmpty { null }
 
     val emergencies: List<Aircraft>
         get() = allAircraft.filter { it.emergency != null }.sortedBy { it.emergency }
@@ -168,6 +181,7 @@ class SquitterViewModel(
     private val history: PlaybackRepository? = null,
     private val location: LocationProvider? = null,
     private val seenTypes: SeenTypesStore? = null,
+    private val ogn: OgnFeed? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -188,6 +202,7 @@ class SquitterViewModel(
     private val foreground = MutableStateFlow(false)
     private val searchQuery = MutableStateFlow("")
     private val locationPermissionVersion = MutableStateFlow(0)
+    private val ognArea = MutableStateFlow<OgnArea?>(null)
 
     private val trails = TrailStore()
     /** Snapshot of all trails, refreshed per poll (only kept when trail mode is ALL). */
@@ -206,6 +221,7 @@ class SquitterViewModel(
         viewModelScope.launch { worldwideMilitaryLoop() }
         viewModelScope.launch { locationLoop() }
         viewModelScope.launch { overlayLoops() }
+        viewModelScope.launch { ognLoop() }
     }
 
     // region Settings
@@ -224,6 +240,7 @@ class SquitterViewModel(
 
     fun onViewportChanged(newViewport: Viewport, settled: Boolean) {
         viewport.value = newViewport
+        ognArea.value = OgnArea(newViewport.lat, newViewport.lon, (newViewport.radiusNm * 1.852 * 1.1).toInt().coerceIn(10, OGN_MAX_RADIUS_KM))
         if (settled) saveCamera(SavedCamera(newViewport.lat, newViewport.lon, newViewport.zoom))
     }
 
@@ -266,7 +283,7 @@ class SquitterViewModel(
         } else {
             val base = s.allAircraft
             // A selected aircraft found by search may not be in the area snapshot yet.
-            s.selected?.takeIf { sel -> sel.hex !in s.aircraft && sel.hex !in s.worldwide }?.let { base + it } ?: base
+            s.selected?.takeIf { sel -> sel.hex !in s.aircraft && sel.hex !in s.worldwide && sel.hex !in s.ogn }?.let { base + it } ?: base
         }
         val filtered = if (s.filterActive) list.filter { it.hex == s.selectedHex || matcher.matches(it) } else list
         val frame = RenderFrame(
@@ -299,7 +316,7 @@ class SquitterViewModel(
             if (hex == null) {
                 s.copy(selectedHex = null, selected = null, following = false)
             } else {
-                val ac = s.aircraft[hex] ?: s.worldwide[hex] ?: s.search.results.firstOrNull { it.hex == hex }
+                val ac = s.aircraft[hex] ?: s.worldwide[hex] ?: s.ogn[hex] ?: s.search.results.firstOrNull { it.hex == hex }
                     ?: playbackAircraft(hex)
                 s.copy(selectedHex = hex, selected = ac, selectedInView = ac != null, following = s.following && s.selectedHex == hex)
             }
@@ -419,12 +436,14 @@ class SquitterViewModel(
                     val photo = photos?.let { safe { it.photoFor(hex, reg) } }
                     updateDetail(hex) { it.copy(photo = photo?.let { p -> PhotoState.Loaded(p) } ?: PhotoState.None) }
                 }
-                launch {
+                // OGN-only ids aren't ICAO addresses: no ADS-B history or airframe records exist.
+                val icao = !hex.startsWith("ogn-")
+                if (icao) launch {
                     val i = info?.let { safe { it.info(hex) } }
                     updateDetail(hex) { it.copy(info = i) }
                 }
                 launch {
-                    val t = traces?.let { safe { it.trace(hex) } }.orEmpty()
+                    val t = if (icao) traces?.let { safe { it.trace(hex) } }.orEmpty() else emptyList()
                     selectedTrace = t
                     updateDetail(hex) { it.copy(track = mergeTracks(t, trails.trail(hex)), trackLoading = false) }
                 }
@@ -449,8 +468,19 @@ class SquitterViewModel(
         _state.update { s -> if (s.selectedHex != hex) s else s.copy(detail = transform(s.detail)) }
     }
 
-    /** Raw provider JSON for the raw-data view. */
-    suspend fun rawRecord(hex: String) = repository.rawByHex(hex)
+    /** Raw provider JSON for the raw-data view (the APRS beacon for OGN aircraft). */
+    suspend fun rawRecord(hex: String): JsonObject? {
+        val ognAircraft = _state.value.ogn[hex]
+        if (ognAircraft != null || hex.startsWith("ogn-")) {
+            return buildJsonObject {
+                put("feed", "Open Glider Network (APRS)")
+                put("id", hex)
+                ognAircraft?.rawText?.let { put("beacon", it) }
+                    ?: put("note", "Anonymous device: the owner hasn't allowed identification, so the raw beacon is hidden.")
+            }
+        }
+        return repository.rawByHex(hex)
+    }
 
     // endregion
 
@@ -494,7 +524,8 @@ class SquitterViewModel(
             val result = repository.aircraftNear(vp.lat, vp.lon, radius)
             val byHex = result.aircraft.associateByTo(LinkedHashMap()) { it.hex }
             val selectedHex = _state.value.selectedHex
-            if (selectedHex != null && selectedHex !in byHex && selectedHex !in _state.value.worldwide) {
+            val st = _state.value
+            if (selectedHex != null && selectedHex !in byHex && selectedHex !in st.worldwide && selectedHex !in st.ogn && !selectedHex.startsWith("ogn-")) {
                 repository.byHex(selectedHex)?.let { byHex[it.hex] = it }
             }
             val now = clock()
@@ -502,12 +533,12 @@ class SquitterViewModel(
             allTrailsSnapshot = if (_state.value.settings.map.trails == TrailMode.ALL) trails.all() else emptyMap()
             seenTypes?.record(byHex.values.mapNotNull { it.typeCode }, now)
             _state.update { s ->
-                val selected = s.selectedHex?.let { byHex[it] ?: s.worldwide[it] } ?: s.selected?.takeIf { it.hex == s.selectedHex }
+                val selected = s.selectedHex?.let { byHex[it] ?: s.worldwide[it] ?: s.ogn[it] } ?: s.selected?.takeIf { it.hex == s.selectedHex }
                 val detail = s.selectedHex?.let { hex -> s.detail.copy(track = mergeTracks(selectedTrace, trails.trail(hex))) } ?: s.detail
                 s.copy(
                     aircraft = byHex,
                     selected = selected,
-                    selectedInView = s.selectedHex == null || s.selectedHex in byHex || s.selectedHex in s.worldwide,
+                    selectedInView = s.selectedHex == null || s.selectedHex in byHex || s.selectedHex in s.worldwide || s.selectedHex in s.ogn,
                     detail = detail,
                     trailsVersion = s.trailsVersion + 1,
                     status = FeedStatus(
@@ -535,6 +566,46 @@ class SquitterViewModel(
                     val list = safe { repository.global(GlobalQuery.Military) }
                     if (list != null) _state.update { it.copy(worldwide = list.associateBy { a -> a.hex }) }
                     delay(WORLDWIDE_INTERVAL_MS)
+                }
+            }
+    }
+
+    // endregion
+
+    // region OGN
+
+    private suspend fun ognLoop() {
+        val feed = ogn ?: return
+        combine(
+            foreground,
+            _state.map { it.settings.feeds.ogn && it.playback == null }.distinctUntilChanged(),
+        ) { fg, on -> fg && on }
+            .distinctUntilChanged()
+            .collectLatest { active ->
+                if (!active) {
+                    _state.update { it.copy(ogn = emptyMap(), ognError = null) }
+                    return@collectLatest
+                }
+                try {
+                    feed.traffic(ognArea).collect { list ->
+                        val now = clock()
+                        trails.record(list, now)
+                        // ADS-B wins when the same ICAO aircraft is on both feeds.
+                        val byHex = list.associateBy { it.hex }
+                        _state.update { s ->
+                            val selected = s.selectedHex?.let { byHex[it] }?.takeIf { it.hex !in s.aircraft }
+                            s.copy(
+                                ogn = byHex,
+                                ognError = null,
+                                selected = selected ?: s.selected,
+                                selectedInView = if (selected != null) true else s.selectedInView,
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.update { it.copy(ogn = emptyMap(), ognError = "Gliders (OGN) unavailable: ${e.message}") }
                 }
             }
     }
@@ -716,6 +787,7 @@ class SquitterViewModel(
         const val POLL_INTERVAL_MS = 3_000L
         private const val SETTLE_MS = 300L
         private const val WORLDWIDE_INTERVAL_MS = 20_000L
+        private const val OGN_MAX_RADIUS_KM = 300
         /** History blocks are published once complete. */
         private const val PLAYBACK_LAG_MS = 40 * 60_000L
     }

@@ -21,6 +21,7 @@ preferred and which are fallbacks.
 |---|---|---|
 | [adsb.lol](https://api.adsb.lol/docs) | **Primary** | No key yet ("will require one in future, obtained by feeding"). Dynamic rate limits. Data is ODbL, so attribution is required. Asks production users to get in touch. Area queries are capped at 250 nm. |
 | [adsb.fi](https://github.com/adsbfi/opendata) | Fallback | 1 request/second on public endpoints. Personal, **non-commercial** use only; must credit adsb.fi with a link. Area endpoint `v3/lat/{lat}/lon/{lon}/dist/{nm}` (the v2 one is deprecated), max 250 nm. |
+| [Open Glider Network](https://www.glidernet.org) | Gliders & FLARM | Live APRS stream from aprs.glidernet.org:14580 (read-only login, range filter) plus the OGN Device Database. ODbL, attribution shown. Follows OGN's rules: devices with the no-tracking or stealth flag, or with `tracked=N` in the DDB, are never shown; devices not marked `identified=Y` are shown anonymously under a daily pseudonym; positions older than 10 minutes are dropped. |
 | [hexdb.io](https://hexdb.io) | Airframe info | Manufacturer, model, registered owner. |
 | [vrs-standing-data.adsb.lol](https://vrs-standing-data.adsb.lol) | Routes | Callsign → airports (Virtual Radar Server standing data). |
 | [airplanes.live](https://airplanes.live/api-guide/) | Not used | Returned HTTP 403 with "please contact us… include a description of the project". Usable only after arranging access with them. |
@@ -49,6 +50,13 @@ aircraft are dead-reckoned from speed and track, and new reports are blended in 
 - Projected path ahead of the selected aircraft, plus its route line.
 - Grouping when zoomed out, a 3D tilted mode with altitude sticks, range rings and a
   my-location dot.
+
+**Gliders & FLARM (OGN)**
+- Live OGN traffic is merged onto the map: gliders, tow planes, paragliders, hang gliders,
+  balloons and light aircraft carrying FLARM, FANET or OGN trackers, including ones with
+  no transponder. ADS-B wins when the same ICAO aircraft is on both feeds.
+- Switch it on or off in Layers → Live feeds.
+- The raw-data view shows the APRS beacon for identified devices.
 
 **Filters & discovery**
 - Filters: military, LADD/PIA, MLAT, interesting, altitude band, type, operator, squawk,

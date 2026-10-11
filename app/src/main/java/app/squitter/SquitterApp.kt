@@ -9,6 +9,9 @@ import app.squitter.data.detail.AircraftInfoRepository
 import app.squitter.data.detail.RouteRepository
 import app.squitter.data.detail.TraceRepository
 import app.squitter.data.location.LocationProvider
+import app.squitter.data.ogn.OgnClient
+import app.squitter.data.ogn.OgnDdbRepository
+import app.squitter.data.ogn.OgnFeed
 import app.squitter.data.overlay.OverlayRepository
 import app.squitter.data.photo.PlanespottersPhotoSource
 import app.squitter.data.playback.PlaybackRepository
@@ -70,4 +73,5 @@ class AppContainer(val app: Application) {
     val location = LocationProvider(app)
     val seenTypes = SeenTypesStore(app)
     val cameraStore = CameraStore(app)
+    val ogn = OgnFeed(OgnClient(version = BuildConfig.VERSION_NAME), OgnDdbRepository(app, http, json))
 }

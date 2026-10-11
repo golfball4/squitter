@@ -59,6 +59,7 @@ fun SquitterRoot(container: AppContainer, openAircraft: Flow<String>) {
             history = container.playback,
             location = container.location,
             seenTypes = container.seenTypes,
+            ogn = container.ogn,
         )
     }
     val stack = rememberSaveable(

@@ -11,6 +11,7 @@ data class AppSettings(
     val units: UnitSettings = UnitSettings(),
     val map: MapSettings = MapSettings(),
     val overlays: OverlaySettings = OverlaySettings(),
+    val feeds: FeedSettings = FeedSettings(),
     val filter: AircraftFilter = AircraftFilter(),
     val alerts: AlertSettings = AlertSettings(),
     /** Fixed location used when device location isn't available or allowed. */
@@ -70,6 +71,13 @@ data class LabelSettings(
     val speed: Boolean = false,
     val type: Boolean = false,
     val minZoom: Double = 7.5,
+)
+
+/** Extra live data sources besides ADS-B. */
+@Serializable
+data class FeedSettings(
+    /** Open Glider Network: FLARM, FANET and OGN trackers (gliders, paragliders, light aircraft). */
+    val ogn: Boolean = true,
 )
 
 @Serializable

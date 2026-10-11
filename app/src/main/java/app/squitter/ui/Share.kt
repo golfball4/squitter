@@ -38,8 +38,12 @@ object Share {
             append(" · ").append(format.altitude(ac))
             ac.groundSpeedKt?.let { append(" · ").append(format.speed(it)) }
             ac.squawk?.let { append(" · squawk ").append(it) }
-            append("\n").append(adsbExchangeUrl(ac.hex))
-            append("\n").append(adsbLolUrl(ac.hex))
+            if (ac.hasIcaoAddress) {
+                append("\n").append(adsbExchangeUrl(ac.hex))
+                append("\n").append(adsbLolUrl(ac.hex))
+            } else if (ac.isOgn) {
+                append("\nvia Open Glider Network")
+            }
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
